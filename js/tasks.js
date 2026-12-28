@@ -40,7 +40,9 @@ function getDatesForTask(task, baseDate) {
         // Asumsi: schedule_date di tabel diisi dengan unix timestamp atau format YYYYMMDD.
         // Jika formatnya hanya angka tanggal (1-31), kita gunakan bulan/tahun saat ini.
         if (task.schedule_date) {
-             const target = new Date(baseDate.getFullYear(), baseDate.getMonth(), task.schedule_date);
+             const lastDay = new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 0).getDate();
+             const safeDay = Math.max(1, Math.min(Number(task.schedule_date), lastDay));
+             const target = new Date(baseDate.getFullYear(), baseDate.getMonth(), safeDay);
              targetDates.push(formatDateObj(target));
         } else {
              // Fallback jika schedule_date null, set hari ini
@@ -63,7 +65,10 @@ function getDatesForTask(task, baseDate) {
             targetDates.push(formatDateObj(target));
         });
     } else if (task.schedule_type === 'bulanan') {
-        const target = new Date(baseDate.getFullYear(), baseDate.getMonth(), task.schedule_date);
+        if (!task.schedule_date) return targetDates;
+        const lastDay = new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 0).getDate();
+        const safeDay = Math.max(1, Math.min(Number(task.schedule_date), lastDay));
+        const target = new Date(baseDate.getFullYear(), baseDate.getMonth(), safeDay);
         targetDates.push(formatDateObj(target));
     }
     return targetDates;
@@ -110,13 +115,15 @@ function renderEvaluationBadge(evaluation) {
 // ==========================================
 // FUNGSI TUGAS HARIAN (TAMPILAN UI)
 // ==========================================
-async function loadDailyTasks() {
+async function loadDailyTasks(skipGenerate = false) {
     if (!currentUser) return;
     UI.show('task-loading'); UI.hide('task-empty'); UI.el('tasks-container').innerHTML = '';
-    
-    // SAFETY NET: Jalankan generator tugas jika ada pembaruan di siklus ini
-    await generateAndSendDailyTasks(currentUser);
-    
+
+    // SAFETY NET: Sinkronkan tugas baru secara senyap (skipWa=true agar UI tidak pernah spam WA)
+    if (!skipGenerate) {
+        await generateAndSendDailyTasks(currentUser, true);
+    }
+
     const todayStr = getLocalDateString();
     const todayDate = new Date();
     // Tarik data tugas mulai dari awal bulan ini untuk mencakup bulanan dan mingguan
@@ -253,7 +260,7 @@ window.toggleTaskCompletion = async function(taskId, isCompleted, taskDate = nul
     const todayStr = getLocalDateString();
     if (schedType === 'harian' && taskDate && taskDate < todayStr) {
         showToast("Tugas Terkunci", "Tugas harian yang sudah lewat hari tidak dapat dicentang.", "error");
-        loadDailyTasks();
+        loadDailyTasks(true);
         return;
     }
 
@@ -300,7 +307,7 @@ window.toggleTaskCompletion = async function(taskId, isCompleted, taskDate = nul
         }
         
         // 3. Refresh list agar badge/teks terupdate
-        loadDailyTasks(); 
+        loadDailyTasks(true); 
 
     } catch (error) {
         console.error("Gagal memperbarui status tugas:", error);
@@ -309,83 +316,114 @@ window.toggleTaskCompletion = async function(taskId, isCompleted, taskDate = nul
     }
 };
 
-async function generateAndSendDailyTasks(user, skipWa = false) {
+let _taskGenChain = Promise.resolve();
+
+function generateAndSendDailyTasks(user, skipWa = false) {
+    if (!user) return Promise.resolve();
+    const run = () => _runGenerateAndSendDailyTasks(user, skipWa);
+    _taskGenChain = _taskGenChain.then(run, run);
+    return _taskGenChain;
+}
+
+async function _runGenerateAndSendDailyTasks(user, skipWa = false) {
     try {
         const todayDate = new Date();
         const todayStr = getLocalDateString();
 
         // Cek apakah karyawan sudah absen masuk hari ini
-        const { data: attRecord } = await supabaseClient
+        const { data: attRecord, error: attErr } = await supabaseClient
             .from('attendance')
             .select('id')
             .eq('employeeCode', user.code)
             .eq('date', todayStr)
+            .limit(1)
             .maybeSingle();
 
+        if (attErr) throw attErr;
         if (!attRecord) return;
-        
-        // 1. Tarik master tugas
+
+        // 1. Tarik master tugas aktif
         const { data: masterTasks, error: masterErr } = await supabaseClient.from('employee_tasks')
             .select('*').eq('pic_id', user.id).eq('is_active', true);
-            
+
         if (masterErr) throw masterErr;
-        
-        // Lanjutkan bahkan jika tidak ada master (untuk keperluan cek pending task / WA).
-        // Hentikan pembuatan log baru hanya jika master kosong.
 
         let logsToInsert = [];
-        let onceTasksToDeactivate = [];
+        let onceTaskIdsCandidate = new Set();
+        let insertedCount = 0;
 
         if (masterTasks && masterTasks.length > 0) {
-            // 2. Tarik log bulan ini untuk mencegah duplikasi pembuatan data periode yang sama
-            const startOfMonth = new Date(todayDate.getFullYear(), todayDate.getMonth(), 1);
-            const endOfMonth = new Date(todayDate.getFullYear(), todayDate.getMonth() + 1, 0);
-
-            const { data: existingLogs } = await supabaseClient.from('daily_task_logs')
-                .select('task_id, task_date')
-                .eq('pic_id', user.id)
-                .gte('task_date', formatDateObj(startOfMonth))
-                .lte('task_date', formatDateObj(endOfMonth));
-
-            const existingSet = new Set((existingLogs || []).map(l => `${l.task_id}_${l.task_date}`));
-
-            masterTasks.forEach(task => {
-                const targetDates = getDatesForTask(task, todayDate);
-                targetDates.forEach(dateStr => {
-                    if (!existingSet.has(`${task.id}_${dateStr}`)) {
-                        logsToInsert.push({
-                            pic_id: user.id,
-                            task_id: task.id,
-                            task_name: task.task_name,
-                            task_date: dateStr,
-                            is_completed: false
-                        });
-                        if (task.task_type === 'sekali') onceTasksToDeactivate.push(task.id);
-                    }
-                });
+            // 2. Hitung semua tanggal target terlebih dahulu (aman untuk lintas bulan/tahun)
+            const allTargetDatesSet = new Set();
+            const taskTargets = masterTasks.map(task => {
+                const targetDates = [...new Set(getDatesForTask(task, todayDate).filter(Boolean))];
+                targetDates.forEach(d => allTargetDatesSet.add(d));
+                return { task, targetDates };
             });
+            const allTargetDates = [...allTargetDatesSet];
 
-            // Simpan tugas baru ke log & nonaktifkan tipe 'sekali'
+            if (allTargetDates.length > 0) {
+                const { data: existingLogs, error: existingErr } = await supabaseClient.from('daily_task_logs')
+                    .select('task_id, task_date')
+                    .eq('pic_id', user.id)
+                    .in('task_date', allTargetDates);
+
+                if (existingErr) throw existingErr;
+
+                const existingSet = new Set((existingLogs || []).map(l => `${l.task_id}_${l.task_date}`));
+                const seenInsertKeys = new Set();
+
+                taskTargets.forEach(({ task, targetDates }) => {
+                    targetDates.forEach(dateStr => {
+                        const key = `${task.id}_${dateStr}`;
+                        if (!existingSet.has(key) && !seenInsertKeys.has(key)) {
+                            seenInsertKeys.add(key);
+                            logsToInsert.push({
+                                pic_id: user.id,
+                                task_id: task.id,
+                                task_name: task.task_name,
+                                task_date: dateStr,
+                                is_completed: false
+                            });
+                            if (task.task_type === 'sekali') onceTaskIdsCandidate.add(task.id);
+                        }
+                    });
+                });
+            }
+
+            // Insert atomik: hanya baris baru yang benar-benar disisipkan yang dikembalikan DB
             if (logsToInsert.length > 0) {
-                const { error: insertErr } = await supabaseClient.from('daily_task_logs').insert(logsToInsert);
+                const { data: insertedRows, error: insertErr } = await supabaseClient
+                    .from('daily_task_logs')
+                    .upsert(logsToInsert, {
+                        onConflict: 'pic_id,task_id,task_date',
+                        ignoreDuplicates: true
+                    })
+                    .select('id, task_id, task_date');
+
                 if (insertErr) throw insertErr;
-                
-                if (onceTasksToDeactivate.length > 0) {
-                     await supabaseClient.from('employee_tasks').update({ is_active: false }).in('id', onceTasksToDeactivate);
+
+                if (Array.isArray(insertedRows) && insertedRows.length > 0) {
+                    insertedCount = insertedRows.length;
+                    const insertedTaskIds = new Set(insertedRows.map(r => r.task_id));
+                    const onceToDeactivate = [...onceTaskIdsCandidate].filter(id => insertedTaskIds.has(id));
+                    if (onceToDeactivate.length > 0) {
+                        const { error: deactErr } = await supabaseClient
+                            .from('employee_tasks')
+                            .update({ is_active: false })
+                            .in('id', onceToDeactivate);
+                        if (deactErr) console.error('Gagal menonaktifkan tugas sekali:', deactErr);
+                    }
                 }
-            } 
+            }
         }
 
-        // --- CEK PARAMETER: Hentikan eksekusi di sini jika dipanggil dari sistem realtime ---
-        // Alasan: Realtime tidak perlu mengirim ulang WA, cukup update log database saja.
-        if (skipWa) return; 
-        
-        // Jika kode sampai sini, artinya pemanggilan bukan dari realtime,
-        // tapi jika tidak ada tugas baru yang di-generate (logsToInsert kosong),
-        // hentikan proses AGAR TIDAK SPAM WA (seperti komentar pada kode Anda sebelumnya).
-        // CATATAN: Jika Anda ingin WA *selalu* terkirim meski tidak ada tugas baru, hapus 3 baris di bawah ini.
-        if (logsToInsert.length === 0) {
-            return; 
+        // Hentikan di sini jika dipanggil senyap (tab UI / update realtime)
+        if (skipWa) return;
+
+        // Hanya kirim WA jika database mengonfirmasi ada baris log BARU yang tersimpan oleh panggilan ini
+        if (insertedCount === 0) {
+            return;
         }
 
         // 3. AMBIL DATA UNTUK WA (Format Pengelompokan Standar)
@@ -414,8 +452,8 @@ async function generateAndSendDailyTasks(user, skipWa = false) {
             else if (schedType === 'harian' && task.task_date === todayStr) grouped.harian.push(task);
             
             // Evaluasi Tunggakan
-            if (task.task_date < todayStr && schedType === 'mingguan' && !isSameWeek(task.task_date)) grouped.mingguan.push(task);
-            if (task.task_date < todayStr && schedType === 'bulanan' && !isSameMonth(task.task_date)) grouped.bulanan.push(task);
+            if (taskType !== 'sekali' && task.task_date < todayStr && schedType === 'mingguan' && !isSameWeek(task.task_date)) grouped.mingguan.push(task);
+            if (taskType !== 'sekali' && task.task_date < todayStr && schedType === 'bulanan' && !isSameMonth(task.task_date)) grouped.bulanan.push(task);
         });
 
         let hasTasks = grouped.harian.length + grouped.mingguan.length + grouped.bulanan.length + grouped.sekali.length > 0;
@@ -455,7 +493,8 @@ function formatWaDate(dateStr) {
 }
 
 let realtimeTaskSubscription = null;
-let activeRealtimeUser = null; 
+let activeRealtimeUser = null;
+let realtimeLogReloadTimer = null; 
 
 function initRealtimeTasks(user) {
     if (!user) return;
@@ -476,12 +515,12 @@ function initRealtimeTasks(user) {
             
             if (payload.eventType === 'INSERT') {
                 await generateAndSendDailyTasks(user, false); 
-                if (isTaskTabActive) loadDailyTasks();
+                if (isTaskTabActive) loadDailyTasks(true);
                 else showToast("Tugas Baru", "Sistem admin menambahkan tugas baru.", "info");
                 
             } else if (payload.eventType === 'UPDATE') {
                 await generateAndSendDailyTasks(user, true); 
-                if (isTaskTabActive) loadDailyTasks();
+                if (isTaskTabActive) loadDailyTasks(true);
                 else showToast("Tugas Diperbarui", "Ada perubahan rincian pada tugas Anda.", "info");
                 
             } else if (payload.eventType === 'DELETE') {
@@ -494,7 +533,7 @@ function initRealtimeTasks(user) {
                         .eq('is_completed', false);
                 }
                 
-                if (isTaskTabActive) loadDailyTasks();
+                if (isTaskTabActive) loadDailyTasks(true);
                 else showToast("Tugas Dihapus", "Sebuah tugas telah dihapus oleh admin.", "warning");
             }
         })
@@ -507,7 +546,8 @@ function initRealtimeTasks(user) {
         }, () => {
             const taskContent = UI.el('tab-content-tasks');
             if (taskContent && !taskContent.classList.contains('hidden')) {
-                loadDailyTasks();
+                clearTimeout(realtimeLogReloadTimer);
+                realtimeLogReloadTimer = setTimeout(() => loadDailyTasks(true), 350);
             }
         })
         .subscribe((status) => {
@@ -547,6 +587,10 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function removeRealtimeTasks() {
+    if (realtimeLogReloadTimer) {
+        clearTimeout(realtimeLogReloadTimer);
+        realtimeLogReloadTimer = null;
+    }
     if (realtimeTaskSubscription) {
         supabaseClient.removeChannel(realtimeTaskSubscription);
         realtimeTaskSubscription = null;
