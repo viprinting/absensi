@@ -437,6 +437,8 @@ async function checkLoginState(isAfterLogout = false) {
         UI.el('calendarView').innerHTML = '';
         UI.el('attendanceSummary').innerText = '-';
         UI.el('diffHoursDisplay').innerText = '-';
+        if (UI.el('lateDaysSummary')) UI.el('lateDaysSummary').innerText = '-';
+        if (UI.el('lateDurationSummary')) UI.el('lateDurationSummary').innerText = '-';
         
         AppState.user = null; AppState.attendance = []; AppState.holidays.clear();
         AppState.admin.employees = {}; AppState.admin.attendance = [];

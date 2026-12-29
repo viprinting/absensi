@@ -200,6 +200,23 @@ const bonusRow = slip.bonus > 0 ? `<div class="flex justify-between items-center
         }
 
         let totalDurasi = 0, hariMasuk = 0, totalHariKerja = 0, hariBolos = 0, dataLengkap = true;
+        let hariTerlambat = 0, totalMenitTerlambat = 0;
+        const parseToMinutes = (t) => {
+            if (!t || t === '--') return null;
+            const p = String(t).trim().split(':');
+            if (p.length < 2) return null;
+            const h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+            if (Number.isNaN(h) || Number.isNaN(m)) return null;
+            return h * 60 + m;
+        };
+        const formatLateDuration = (mins) => {
+            if (mins <= 0) return '0m';
+            const h = Math.floor(mins / 60), m = mins % 60;
+            if (h > 0 && m > 0) return h + 'j ' + m + 'm';
+            if (h > 0) return h + 'j';
+            return m + 'm';
+        };
+        const targetMasukMenit = parseToMinutes(kary.check_in_target);
         const formatWaktu = (waktu) => waktu ? (waktu.split(':').length >= 2 ? `${parseInt(waktu.split(':')[0])}:${waktu.split(':')[1]}` : waktu) : "";
         for(let i = 0; i < dStart.getUTCDay(); i++) calendarHTML += `<div class="p-1 md:p-2 rounded-lg min-h-[60px] md:min-h-[85px]"></div>`;
 
@@ -208,6 +225,19 @@ const bonusRow = slip.bonus > 0 ? `<div class="flex justify-between items-center
             const dateStr = d.toISOString().split('T')[0], data = dailyData[dateStr];
             const isAhad = d.getUTCDay() === 0, dayOfWeek = d.getUTCDay(), isLibur = AppState.holidays.has(dateStr);
             const hasMasuk = data && data.jam.masuk, hasKeluar = data && data.jam.keluar, attendedAny = hasMasuk || hasKeluar;
+            let lateBadge = '';
+            // Akumulasi keterlambatan hanya dihitung berdasarkan absen masuk (checkIn) > target + toleransi 5 menit
+            if (hasMasuk && targetMasukMenit !== null && !isLibur && !isAhad) {
+                const masukMenit = parseToMinutes(data.jam.masuk);
+                if (masukMenit !== null) {
+                    const diffMenit = masukMenit - targetMasukMenit;
+                    if (diffMenit > 5 && diffMenit <= 240) {
+                        hariTerlambat++;
+                        totalMenitTerlambat += diffMenit;
+                        lateBadge = '<div class="mt-0.5 px-1 bg-amber-600/20 text-amber-950 rounded text-[7px] font-bold">+' + diffMenit + 'm</div>';
+                    }
+                }
+            }
             const isWajib = isPartTime && wajibDaysSet.has(dateStr), isCovered = isPartTime && coveredDaysSet.has(dateStr), isExtraShift = isPartTime && attendedAny && !shiftDays.includes(dayOfWeek);
 
             if (d <= todayUTC) {
@@ -230,8 +260,8 @@ const bonusRow = slip.bonus > 0 ? `<div class="flex justify-between items-center
                 } else info = indicator + `<div class="text-[8px] mt-1 font-bold opacity-60">LIBUR</div>`;
             } else if (hasMasuk && hasKeluar) {
                 bg = 'bg-emerald-500 border-emerald-600 text-white shadow-sm'; const durasi = hitungDurasiDecimal(data.jam.masuk, data.jam.keluar); totalDurasi += durasi;
-                info = indicator + `<div class="text-[8px] md:text-[10px] opacity-90 mt-0.5">M ${formatWaktu(data.jam.masuk)}</div><div class="text-[8px] md:text-[10px] opacity-90">K ${formatWaktu(data.jam.keluar)}</div><div class="mt-0.5 px-1 bg-white/20 rounded text-[8px] font-bold">${durasi.toFixed(2)}j</div>`;
-            } else if (hasMasuk) { bg = 'bg-amber-400 border-amber-500 text-amber-900 shadow-sm'; info = indicator + `<div class="text-[8px] md:text-[10px] mt-1 bg-white/30 px-1 py-0.5 rounded">M ${formatWaktu(data.jam.masuk)}</div>`; dataLengkap = false; } 
+                info = indicator + `<div class="text-[8px] md:text-[10px] opacity-90 mt-0.5">M ${formatWaktu(data.jam.masuk)}</div><div class="text-[8px] md:text-[10px] opacity-90">K ${formatWaktu(data.jam.keluar)}</div><div class="mt-0.5 px-1 bg-white/20 rounded text-[8px] font-bold">${durasi.toFixed(2)}j</div>${lateBadge}`;
+            } else if (hasMasuk) { bg = 'bg-amber-400 border-amber-500 text-amber-900 shadow-sm'; info = indicator + `<div class="text-[8px] md:text-[10px] mt-1 bg-white/30 px-1 py-0.5 rounded">M ${formatWaktu(data.jam.masuk)}</div>${lateBadge}`; dataLengkap = false; } 
             else if (hasKeluar) { bg = 'bg-rose-500 border-rose-600 text-white shadow-sm'; info = indicator + `<div class="text-[8px] md:text-[10px] mt-1 bg-white/20 px-1 py-0.5 rounded">K ${formatWaktu(data.jam.keluar)}</div>`; dataLengkap = false; } 
             else if (d < todayUTC && !isLibur && !isAhad) { 
                 if (isPartTime) { if (isWajib) { bg = 'bg-red-50 text-red-500'; info = indicator + `<div class="text-[8px] mt-1 font-bold opacity-80">ALFA</div>`; } else if (isCovered) { bg = 'bg-emerald-50 text-emerald-600'; info = indicator + `<div class="text-[7px] mt-1 font-bold opacity-80">BEBAS</div>`; } else bg = 'bg-slate-50 opacity-70'; } else bg = 'bg-slate-100 text-slate-400';
@@ -248,6 +278,12 @@ const bonusRow = slip.bonus > 0 ? `<div class="flex justify-between items-center
         else { diffDisplay.innerText = "Tdk Lengkap"; diffDisplay.className = "text-[9px] font-bold text-amber-600 flex items-center h-full justify-center"; }
         UI.el('attendanceSummary').innerText = `${hariMasuk}/${totalHariKerja}`;
         if (UI.el('absenceSummary')) UI.el('absenceSummary').innerText = hariBolos;
+        if (UI.el('lateDaysSummary')) {
+            UI.el('lateDaysSummary').innerText = targetMasukMenit === null ? '-' : (hariTerlambat + ' Hari');
+        }
+        if (UI.el('lateDurationSummary')) {
+            UI.el('lateDurationSummary').innerText = targetMasukMenit === null ? '-' : formatLateDuration(totalMenitTerlambat);
+        }
     }
 
     UI.el('periodFilter').addEventListener('change', renderCalendar);
