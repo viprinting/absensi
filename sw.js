@@ -1,6 +1,6 @@
 // UBAH NAMA CACHE INI SETIAP KALI ANDA MELAKUKAN PEMBARUAN PADA HTML/CSS/JS
 // Contoh: v1, v2, v3, dst.
-const CACHE_NAME = 'absensi-cache-v7'; 
+const CACHE_NAME = 'absensi-cache-v8'; 
 
 const urlsToCache = [
   './',
@@ -8,15 +8,15 @@ const urlsToCache = [
   './manifest.json',
   './icon-192x192.png',
   './icon-512x512.png',
-  './css/styles.css?v=20261229-nospam1',
-  './js/config-ui.js?v=20261229-nospam1',
-  './js/tasks.js?v=20261229-nospam1',
-  './js/camera-location.js?v=20261229-nospam1',
-  './js/utils-api.js?v=20261229-nospam1',
-  './js/attendance.js?v=20261229-nospam1',
-  './js/auth-profile.js?v=20261229-nospam1',
-  './js/dashboard-calendar.js?v=20261229-nospam1',
-  './js/pwa-otp-init.js?v=20261229-nospam1'
+  './css/styles.css?v=20261229-multisupabase1',
+  './js/config-ui.js?v=20261229-multisupabase1',
+  './js/tasks.js?v=20261229-multisupabase1',
+  './js/camera-location.js?v=20261229-multisupabase1',
+  './js/utils-api.js?v=20261229-multisupabase1',
+  './js/attendance.js?v=20261229-multisupabase1',
+  './js/auth-profile.js?v=20261229-multisupabase1',
+  './js/dashboard-calendar.js?v=20261229-multisupabase1',
+  './js/pwa-otp-init.js?v=20261229-multisupabase1'
 ];
 
 // Install Service Worker & Simpan Cache Baru

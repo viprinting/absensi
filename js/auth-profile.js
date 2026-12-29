@@ -56,7 +56,7 @@
         tempOtpCode = Math.floor(100000 + Math.random() * 900000).toString();
         tempOtpTimestamp = Date.now();
 
-        const waText = `*KODE OTP APLIKASI ABSENSI BLIMI PLUS*\n\nHalo ${tempOtpUser.name},\nKode OTP Anda untuk reset password adalah: *${tempOtpCode}*\n\n_Catatan: Kode ini hanya berlaku selama 5 menit._`;
+        const waText = `*KODE OTP APLIKASI ${ACTIVE_TENANT.upperName}*\n\nHalo ${tempOtpUser.name},\nKode OTP Anda untuk reset password adalah: *${tempOtpCode}*\n\n_Catatan: Kode ini hanya berlaku selama 5 menit._`;
         const fonnteToken = 'AiHV4a6BXReg6pGaariC';
 
         await fetch('https://api.fonnte.com/send', {

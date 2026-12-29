@@ -62,13 +62,76 @@ let tempAppWaNumber = null;
     // --- END OF HELPERS ---
 
    // Ganti bagian ini di index (4).html menjadi:
-const SUPABASE_URL = 'https://tigszfvmbpvznotykryx.supabase.co'; //
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRpZ3N6ZnZtYnB2em5vdHlrcnl4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM3MzQwMjcsImV4cCI6MjA5OTMxMDAyN30.O0-y9FI_sikkPVig2XNDJ_zlTnfJZv-hRirPurs8yQc'; //
-    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    
-    // Ganti bagian ini di index (4).html menjadi:
-const TELEGRAM_BOT_TOKEN = "8863289019:AAGy7A9x9AV3HD7Kh2Xbzv-O3JZSlNERtZo"; //
-const TELEGRAM_CHAT_ID = "-1004473111299"; //
+// --- KONFIGURASI MULTI-DOMAIN SUPABASE (VIP & BLIMI) ---
+const TENANT_CONFIGS = {
+    vip: {
+        key: 'vip',
+        brandTitle: 'ABSENSI VIP',
+        badgeText: 'PLUS',
+        fullName: 'Absensi VIP Plus',
+        upperName: 'ABSENSI VIP PLUS',
+        portalTitle: 'Portal Absensi VIP Plus',
+        supabaseUrl: 'https://tigszfvmbpvznotykryx.supabase.co',
+        supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRpZ3N6ZnZtYnB2em5vdHlrcnl4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM3MzQwMjcsImV4cCI6MjA5OTMxMDAyN30.O0-y9FI_sikkPVig2XNDJ_zlTnfJZv-hRirPurs8yQc',
+        telegramBotToken: '8863289019:AAGy7A9x9AV3HD7Kh2Xbzv-O3JZSlNERtZo',
+        telegramChatId: '-1004473111299'
+    },
+    blimi: {
+        key: 'blimi',
+        brandTitle: 'ABSENSI BLIMI',
+        badgeText: 'PLUS',
+        fullName: 'Absensi BLIMI Plus',
+        upperName: 'ABSENSI BLIMI PLUS',
+        portalTitle: 'Portal Absensi BLIMI Plus',
+        supabaseUrl: 'https://ymyxlaunlfdpbovidatw.supabase.co',
+        supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlteXhsYXVubGZkcGJvdmlkYXR3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM3NjkwOTAsImV4cCI6MjA5OTM0NTA5MH0.3Gji3wGmjQt_J5BfaELGz_-VT4MY39H6G1V7PyDCI90',
+        telegramBotToken: '8914298740:AAGbfnNLMX-INkPQeeVB-qNbLB3gX_KLObc',
+        telegramChatId: '-5539781592'
+    }
+};
+
+function resolveActiveTenant() {
+    const params = new URLSearchParams(window.location.search);
+    const forced = (params.get('tenant') || '').trim().toLowerCase();
+    if (forced && TENANT_CONFIGS[forced]) return TENANT_CONFIGS[forced];
+
+    const host = (window.location.hostname || '').toLowerCase();
+    if (host === 'absensiblimi.vercel.app' || host.startsWith('absensiblimi-')) {
+        return TENANT_CONFIGS.blimi;
+    }
+    if (host === 'absensivip.vercel.app' || host.startsWith('absensivip-')) {
+        return TENANT_CONFIGS.vip;
+    }
+    return TENANT_CONFIGS.vip;
+}
+
+const ACTIVE_TENANT = resolveActiveTenant();
+const SUPABASE_URL = ACTIVE_TENANT.supabaseUrl;
+const SUPABASE_ANON_KEY = ACTIVE_TENANT.supabaseAnonKey;
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const TELEGRAM_BOT_TOKEN = ACTIVE_TENANT.telegramBotToken;
+const TELEGRAM_CHAT_ID = ACTIVE_TENANT.telegramChatId;
+
+try {
+    console.info('[Absensi Tenant]', ACTIVE_TENANT.key, '->', new URL(SUPABASE_URL).hostname);
+} catch (_) {}
+
+function applyTenantBranding() {
+    document.title = `${ACTIVE_TENANT.fullName} - Sistem Absensi, Kalender & Slip Gaji`;
+    const brandEl = document.getElementById('app-brand-title');
+    if (brandEl) brandEl.textContent = ACTIVE_TENANT.brandTitle;
+    const badgeEl = document.getElementById('app-brand-badge');
+    if (badgeEl) badgeEl.textContent = ACTIVE_TENANT.badgeText;
+    const portalEl = document.getElementById('portal-title');
+    if (portalEl) portalEl.textContent = ACTIVE_TENANT.portalTitle;
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyTenantBranding);
+} else {
+    applyTenantBranding();
+}
 
     const AppState = {
         user: null, attendance: [], holidays: new Set(),

@@ -107,7 +107,7 @@
         
         appOtpCode = Math.floor(100000 + Math.random() * 900000).toString();
         appOtpTimestamp = Date.now();
-        const waText = `*KODE AKSES APLIKASI ABSENSI BLIMI PLUS*\n\nHalo ${currentUser.name},\nKode OTP Anda adalah: *${appOtpCode}*\n\n_Catatan: Kode ini hanya berlaku 5 menit._`;
+        const waText = `*KODE AKSES APLIKASI ${ACTIVE_TENANT.upperName}*\n\nHalo ${currentUser.name},\nKode OTP Anda adalah: *${appOtpCode}*\n\n_Catatan: Kode ini hanya berlaku 5 menit._`;
         
         try {
             await fetch('https://api.fonnte.com/send', {

@@ -110,6 +110,7 @@
     }
 
     async function sendTelegramNotification(employeeName, action, imageBlob = null) {
+    if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) return;
         const todayStr = getLocalDateString();
         const presentRecords = cachedRecords.filter(r => r.date === todayStr && r.checkIn && r.checkIn !== "--");
         
