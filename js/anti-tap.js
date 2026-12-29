@@ -142,11 +142,11 @@
         if (unlocked) {
             startBtn.classList.remove('bg-slate-400', 'opacity-60', 'cursor-not-allowed');
             startBtn.classList.add('bg-emerald-500', 'hover:bg-emerald-600');
-            startBtn.innerHTML = '<i class="fa-solid fa-play"></i> Lanjut &amp; Mulai Foto';
+            startBtn.innerHTML = '<i class="fa-solid fa-play"></i> Lanjut Foto';
         } else {
             startBtn.classList.remove('bg-emerald-500', 'hover:bg-emerald-600');
             startBtn.classList.add('bg-slate-400', 'opacity-60', 'cursor-not-allowed');
-            startBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Pilih Jawaban Dulu';
+            startBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Terkunci';
         }
     }
 
@@ -154,13 +154,13 @@
         const fb = el('anti-tap-feedback');
         if (!fb) return;
         fb.textContent = text || '';
-        fb.className = 'h-4 mt-1.5 text-[11px] font-semibold text-center leading-4 ';
+        fb.className = 'mt-1.5 text-[11px] font-semibold text-center leading-snug ';
         if (tone === 'ok') {
             fb.className += 'text-emerald-300';
         } else if (tone === 'err') {
             fb.className += 'text-rose-300';
         } else {
-            fb.className += 'text-white/75';
+            fb.className += 'text-white/80';
         }
     }
 
@@ -190,7 +190,7 @@
         setStartButtonState(false);
         renderActionBadge();
         qEl.textContent = `${currentQuestion.a} + ${currentQuestion.b} = ?`;
-        setFeedback('Pilih jawaban benar untuk membuka tombol Lanjut.', 'neutral');
+        setFeedback('Pilih jawaban benar dulu.', 'neutral');
 
         gridEl.innerHTML = '';
         currentQuestion.options.forEach(num => {
@@ -198,7 +198,7 @@
             btn.type = 'button';
             btn.textContent = String(num);
             btn.dataset.val = String(num);
-            btn.className = 'anti-tap-opt w-full py-2.5 rounded-xl bg-white/95 hover:bg-emerald-50 active:scale-95 text-slate-800 font-extrabold text-lg shadow border-2 border-transparent transition-all';
+            btn.className = 'anti-tap-opt w-full py-2 rounded-xl bg-white/95 hover:bg-emerald-50 active:scale-95 text-slate-800 font-extrabold text-base sm:text-lg shadow border-2 border-transparent transition-all';
             btn.addEventListener('click', () => handleOptionClick(num, btn));
             gridEl.appendChild(btn);
         });
@@ -213,11 +213,11 @@
         if (value === currentQuestion.ans) {
             isSolved = true;
             allBtns.forEach(b => {
-                b.className = 'anti-tap-opt w-full py-2.5 rounded-xl bg-white/60 text-slate-500 font-extrabold text-lg border-2 border-transparent transition-all';
+                b.className = 'anti-tap-opt w-full py-2 rounded-xl bg-white/60 text-slate-500 font-extrabold text-base sm:text-lg border-2 border-transparent transition-all';
             });
-            clickedBtn.className = 'anti-tap-opt w-full py-2.5 rounded-xl bg-emerald-500 text-white font-extrabold text-lg shadow-lg border-2 border-white scale-[1.02] transition-all';
+            clickedBtn.className = 'anti-tap-opt w-full py-2 rounded-xl bg-emerald-500 text-white font-extrabold text-base sm:text-lg shadow-lg border-2 border-white scale-[1.02] transition-all';
             setStartButtonState(true);
-            setFeedback('Benar! Tekan Lanjut & Mulai Foto.', 'ok');
+            setFeedback('Benar! Tekan Lanjut Foto.', 'ok');
             startIdleTimer();
             if (navigator.vibrate) {
                 try { navigator.vibrate(20); } catch (_) {}
@@ -231,9 +231,9 @@
         setStartButtonState(false);
         allBtns.forEach(b => {
             b.disabled = true;
-            b.className = 'anti-tap-opt w-full py-2.5 rounded-xl bg-white/40 text-slate-500 font-extrabold text-lg border-2 border-transparent opacity-60 cursor-not-allowed transition-all';
+            b.className = 'anti-tap-opt w-full py-2 rounded-xl bg-white/40 text-slate-500 font-extrabold text-base sm:text-lg border-2 border-transparent opacity-60 cursor-not-allowed transition-all';
         });
-        clickedBtn.className = 'anti-tap-opt w-full py-2.5 rounded-xl bg-rose-500 text-white font-extrabold text-lg shadow border-2 border-white opacity-100 cursor-not-allowed transition-all';
+        clickedBtn.className = 'anti-tap-opt w-full py-2 rounded-xl bg-rose-500 text-white font-extrabold text-base sm:text-lg shadow border-2 border-white opacity-100 cursor-not-allowed transition-all';
         setFeedback('Salah, soal diganti...', 'err');
         if (navigator.vibrate) {
             try { navigator.vibrate([30, 40, 30]); } catch (_) {}

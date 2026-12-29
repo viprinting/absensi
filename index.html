@@ -380,27 +380,28 @@
                     <canvas id="canvas-capture" class="hidden"></canvas>
                     
                     <div id="countdown-overlay" class="absolute inset-0 flex-col items-center justify-center bg-black/60 hidden opacity-0 transition-all duration-300 rounded-full">
-                        <div id="step-back-warning" class="flex flex-col items-center gap-2.5 w-full max-w-[270px] max-h-[90vh] overflow-y-auto px-2 py-2 transition-all duration-300">
-                            <div class="w-full bg-black/70 px-4 py-2.5 rounded-xl text-center border border-white/20 shadow-xl backdrop-blur-md">
-                                <p class="text-white text-sm font-bold"><i class="fa-solid fa-arrows-left-right"></i> Jauhkan Kamera!</p>
-                                <p class="text-white/85 text-[11px] leading-snug mt-0.5">Background di belakang minimal 50%.</p>
+                        <div id="step-back-warning" class="flex flex-col items-center justify-center gap-1.5 w-full max-w-[285px] px-2 py-1.5 transition-all duration-300">
+                            <div class="w-full bg-black/70 px-3 py-1.5 rounded-xl text-center border border-white/20 shadow-lg backdrop-blur-md">
+                                <p class="text-white text-xs sm:text-sm font-bold leading-tight"><i class="fa-solid fa-arrows-left-right"></i> Jauhkan Kamera!</p>
+                                <p class="text-white/85 text-[10px] leading-tight mt-0.5">Background di belakang minimal 50%.</p>
                             </div>
-                            <div id="anti-tap-box" class="w-full bg-black/75 px-4 py-3 rounded-xl border border-white/20 shadow-2xl backdrop-blur-md text-center">
-                                <span id="anti-tap-action-badge" class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-emerald-500/90 text-white mb-1.5">ABSEN</span>
-                                <p class="text-white/80 text-[10px] font-medium uppercase tracking-wider">Verifikasi Anti Salah Tekan</p>
-                                <div id="anti-tap-question" class="text-white text-2xl font-extrabold font-mono tracking-wide my-1.5">- + - = ?</div>
-                                <div id="anti-tap-options" class="grid grid-cols-2 gap-2 mt-2"></div>
-                                <p id="anti-tap-feedback" class="h-4 mt-1.5 text-[11px] font-semibold text-center leading-4 text-white/75">Pilih jawaban benar dulu.</p>
-                                <p id="anti-tap-timer" class="text-[10px] text-white/60 mt-0.5">Otomatis batal dalam 20d</p>
+                            <div id="anti-tap-box" class="w-full bg-black/80 px-3.5 py-2.5 rounded-xl border border-white/20 shadow-2xl backdrop-blur-md text-center">
+                                <span id="anti-tap-action-badge" class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-emerald-500/90 text-white mb-1">ABSEN</span>
+                                <p class="text-white/80 text-[10px] font-medium uppercase tracking-wider leading-tight">Verifikasi Anti Salah Tekan</p>
+                                <div id="anti-tap-question" class="text-white text-xl sm:text-2xl font-extrabold font-mono tracking-wide my-1 leading-tight">- + - = ?</div>
+                                <div id="anti-tap-options" class="grid grid-cols-2 gap-1.5 mt-1.5"></div>
+                                <p id="anti-tap-feedback" class="mt-1.5 text-[11px] font-semibold text-center leading-snug text-white/80">Pilih jawaban benar dulu.</p>
+                                <div class="mt-1">
+                                    <span id="anti-tap-timer" class="inline-block px-2.5 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-amber-300">Otomatis batal dalam 20d</span>
+                                </div>
                             </div>
-                            <div class="flex flex-col items-center gap-2 w-full mt-0.5">
-                                <button id="btn-start-countdown" type="button" disabled class="w-full px-5 py-2.5 bg-slate-400 opacity-60 cursor-not-allowed text-white font-bold rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 text-sm">
-                                    <i class="fa-solid fa-lock"></i> Pilih Jawaban Dulu
-                                </button>
-                                <button id="btn-cancel-snap" type="button" class="w-full px-5 py-2 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 text-sm">
+                            <div class="grid grid-cols-2 gap-2 w-full">
+                                <button id="btn-cancel-snap" type="button" class="w-full px-3 py-2 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs sm:text-sm">
                                     <i class="fa-solid fa-xmark"></i> Batal
                                 </button>
-                                <span class="text-white/70 text-[10px] hidden sm:block tracking-wide">atau tekan <b>Enter</b> setelah terjawab</span>
+                                <button id="btn-start-countdown" type="button" disabled class="w-full px-3 py-2 bg-slate-400 opacity-60 cursor-not-allowed text-white font-bold rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs sm:text-sm">
+                                    <i class="fa-solid fa-lock"></i> Terkunci
+                                </button>
                             </div>
                         </div>
                         <span id="countdown-number" class="text-white text-7xl font-bold drop-shadow-xl hidden">3</span>
@@ -554,6 +555,6 @@
 <script src="./js/auth-profile.js?v=20261229-late5"></script>
 <script src="./js/dashboard-calendar.js?v=20261229-late5"></script>
 <script src="./js/pwa-otp-init.js?v=20261229-late5"></script>
-<script src="./js/anti-tap.js?v=20261229-antitap1"></script>
+<script src="./js/anti-tap.js?v=20261229-antitap2"></script>
 </body>
 </html>
