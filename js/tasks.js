@@ -117,6 +117,9 @@ function renderEvaluationBadge(evaluation) {
 // ==========================================
 async function loadDailyTasks(skipGenerate = false) {
     if (!currentUser) return;
+    if (!skipGenerate) {
+        loadUnlistedTaskLogs();
+    }
     UI.show('task-loading'); UI.hide('task-empty'); UI.el('tasks-container').innerHTML = '';
 
     // SAFETY NET: Sinkronkan tugas baru secara senyap (skipWa=true agar UI tidak pernah spam WA)
@@ -550,6 +553,32 @@ function initRealtimeTasks(user) {
                 realtimeLogReloadTimer = setTimeout(() => loadDailyTasks(true), 350);
             }
         })
+        .on('postgres_changes', {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'unlisted_task_logs',
+            filter: `pic_id=eq.${user.id}`
+        }, () => scheduleUnlistedTaskReload())
+        .on('postgres_changes', {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'unlisted_task_logs',
+            filter: `pic_id=eq.${user.id}`
+        }, () => scheduleUnlistedTaskReload())
+        .on('postgres_changes', {
+            event: 'DELETE',
+            schema: 'public',
+            table: 'unlisted_task_logs'
+        }, (payload) => {
+            const deletedId = payload && payload.old ? payload.old.id : null;
+            const existsInList = deletedId !== null && deletedId !== undefined &&
+                currentUnlistedTaskLogs.some(item => String(item.id) === String(deletedId));
+            const sameUser = payload && payload.old && payload.old.pic_id !== undefined &&
+                String(payload.old.pic_id) === String(user.id);
+            if (existsInList || sameUser) {
+                scheduleUnlistedTaskReload();
+            }
+        })
         .subscribe((status) => {
             if (status === 'SUBSCRIBED') console.log('Realtime Tasks Terhubung!');
         });
@@ -591,8 +620,444 @@ function removeRealtimeTasks() {
         clearTimeout(realtimeLogReloadTimer);
         realtimeLogReloadTimer = null;
     }
+    resetUnlistedTaskState();
     if (realtimeTaskSubscription) {
         supabaseClient.removeChannel(realtimeTaskSubscription);
         realtimeTaskSubscription = null;
     }
 }
+
+// ==========================================
+// LAPORAN PEKERJAAN BELUM TERDAFTAR (HARI INI)
+// Tabel Supabase: public.unlisted_task_logs
+// ==========================================
+let currentUnlistedTaskLogs = [];
+let unlistedTaskError = null;
+let unlistedTaskRequestSeq = 0;
+let realtimeUnlistedReloadTimer = null;
+let isSavingUnlistedTask = false;
+
+function escapeUnlistedHtml(value) {
+    const str = value === null || value === undefined ? '' : String(value);
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getTodayWitaDateStr() {
+    try {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Makassar',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }).formatToParts(new Date());
+        const y = parts.find(p => p.type === 'year')?.value;
+        const m = parts.find(p => p.type === 'month')?.value;
+        const d = parts.find(p => p.type === 'day')?.value;
+        if (y && m && d) return `${y}-${m}-${d}`;
+    } catch (e) {}
+    return getLocalDateString();
+}
+
+function formatUnlistedTimeWita(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    try {
+        const fmt = new Intl.DateTimeFormat('id-ID', {
+            timeZone: 'Asia/Makassar',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        });
+        return `${fmt.format(d).replace(/\./g, ':')} WITA`;
+    } catch (e) {
+        return '';
+    }
+}
+
+function scheduleUnlistedTaskReload() {
+    const taskContent = UI.el('tab-content-tasks');
+    if (taskContent && !taskContent.classList.contains('hidden')) {
+        clearTimeout(realtimeUnlistedReloadTimer);
+        realtimeUnlistedReloadTimer = setTimeout(() => loadUnlistedTaskLogs(true), 350);
+    }
+}
+
+function detectUnlistedSchemaError(err) {
+    const msg = String((err && err.message) || '');
+    const code = String((err && err.code) || '');
+    const isMissingTable = code === '42P01' || code === 'PGRST205' ||
+        (/unlisted_task_logs/i.test(msg) && /does not exist|schema cache|not found|could not find/i.test(msg));
+    const isMissingColumn = code === '42703' || code === 'PGRST204' ||
+        (/(quantity|work_mode)/i.test(msg) && /does not exist|schema cache|could not find|column/i.test(msg));
+    return { isMissingTable, isMissingColumn, message: msg || 'Terjadi kesalahan.' };
+}
+
+function updateUnlistedTaskBadge() {
+    const badge = UI.el('unlisted-task-badge');
+    if (!badge) return;
+    if (unlistedTaskError) {
+        badge.innerText = 'Perlu Migrasi';
+        badge.className = 'bg-amber-100 text-amber-800 text-[11px] font-bold px-2.5 py-1 rounded-full border border-amber-200 whitespace-nowrap shrink-0';
+        return;
+    }
+    const count = currentUnlistedTaskLogs.length;
+    badge.innerText = `${count} Laporan`;
+    badge.className = 'bg-indigo-50 text-indigo-700 text-[11px] font-bold px-2.5 py-1 rounded-full border border-indigo-200 whitespace-nowrap shrink-0';
+}
+
+function resetUnlistedTaskState() {
+    if (realtimeUnlistedReloadTimer) {
+        clearTimeout(realtimeUnlistedReloadTimer);
+        realtimeUnlistedReloadTimer = null;
+    }
+    currentUnlistedTaskLogs = [];
+    unlistedTaskError = null;
+    unlistedTaskRequestSeq++;
+    const container = UI.el('unlisted-tasks-container');
+    if (container) container.innerHTML = '';
+    UI.hide('unlisted-task-loading');
+    UI.hide('unlisted-task-empty');
+    updateUnlistedTaskBadge();
+    closeUnlistedTaskModal();
+}
+
+async function loadUnlistedTaskLogs(isSilentRefresh = false) {
+    if (!currentUser || !supabaseClient) return;
+    const container = UI.el('unlisted-tasks-container');
+    if (!container) return;
+
+    const reqId = ++unlistedTaskRequestSeq;
+    const todayStr = getTodayWitaDateStr();
+
+    if (!isSilentRefresh) {
+        UI.show('unlisted-task-loading');
+        UI.hide('unlisted-task-empty');
+        container.innerHTML = '';
+    }
+
+    try {
+        const { data, error } = await supabaseClient
+            .from('unlisted_task_logs')
+            .select('*')
+            .eq('pic_id', currentUser.id)
+            .eq('work_date', todayStr)
+            .order('completed_at', { ascending: false })
+            .order('id', { ascending: false });
+
+        if (reqId !== unlistedTaskRequestSeq) return;
+        if (error) throw error;
+
+        unlistedTaskError = null;
+        currentUnlistedTaskLogs = Array.isArray(data) ? data : [];
+        UI.hide('unlisted-task-loading');
+        updateUnlistedTaskBadge();
+        renderUnlistedTaskLogs();
+    } catch (err) {
+        if (reqId !== unlistedTaskRequestSeq) return;
+        UI.hide('unlisted-task-loading');
+        currentUnlistedTaskLogs = [];
+        unlistedTaskError = detectUnlistedSchemaError(err);
+        updateUnlistedTaskBadge();
+        renderUnlistedTaskLogs();
+    }
+}
+
+function renderUnlistedTaskLogs() {
+    const container = UI.el('unlisted-tasks-container');
+    if (!container) return;
+
+    if (unlistedTaskError) {
+        UI.hide('unlisted-task-empty');
+        const info = unlistedTaskError;
+        const title = info.isMissingTable
+            ? 'Tabel Laporan Belum Dibuat'
+            : info.isMissingColumn
+                ? 'Kolom Jumlah / Mode Belum Tersedia'
+                : 'Gagal Memuat Laporan';
+        const desc = (info.isMissingTable || info.isMissingColumn)
+            ? 'Jalankan skrip migrasi SQL kolom quantity & work_mode pada public.unlisted_task_logs di Supabase.'
+            : escapeUnlistedHtml(info.message);
+        container.innerHTML = `
+            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5 text-xs">
+                <i class="fa-solid fa-triangle-exclamation text-amber-500 mt-0.5 shrink-0"></i>
+                <div class="leading-relaxed">
+                    <p class="font-bold">${title}</p>
+                    <p class="text-[11px] text-amber-800 mt-0.5">${desc}</p>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    if (currentUnlistedTaskLogs.length === 0) {
+        container.innerHTML = '';
+        UI.show('unlisted-task-empty');
+        return;
+    }
+
+    UI.hide('unlisted-task-empty');
+    container.innerHTML = currentUnlistedTaskLogs.map(log => {
+        const idNum = Number(log.id);
+        const mode = String(log.work_mode || 'individu').toLowerCase() === 'bersama' ? 'bersama' : 'individu';
+        const modeBadge = mode === 'bersama'
+            ? `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200"><i class="fa-solid fa-users text-[9px]"></i> Bersama</span>`
+            : `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200"><i class="fa-solid fa-user text-[9px]"></i> Individu</span>`;
+
+        const qtyText = log.quantity && String(log.quantity).trim() !== '' ? String(log.quantity).trim() : '';
+        const qtyBadge = qtyText
+            ? `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200"><i class="fa-solid fa-layer-group text-[9px]"></i> ${escapeUnlistedHtml(qtyText)}</span>`
+            : '';
+
+        const timeText = formatUnlistedTimeWita(log.completed_at);
+        const timeBadge = timeText
+            ? `<span class="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600"><i class="fa-regular fa-clock text-[9px]"></i> ${escapeUnlistedHtml(timeText)}</span>`
+            : '';
+
+        const notesRaw = log.notes ? String(log.notes).trim() : '';
+        const notesHtml = notesRaw
+            ? `<p class="mt-2 text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2 leading-relaxed whitespace-pre-line">${escapeUnlistedHtml(notesRaw)}</p>`
+            : '';
+
+        return `
+            <div class="p-3.5 rounded-xl border border-indigo-100 border-l-4 border-l-indigo-500 bg-white shadow-sm">
+                <div class="flex items-start justify-between gap-2">
+                    <h4 class="text-sm font-bold text-slate-800 leading-snug break-words flex-1">${escapeUnlistedHtml(log.title)}</h4>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" onclick="openUnlistedTaskModal(${idNum})" title="Edit Laporan" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">
+                            <i class="fa-solid fa-pen-to-square text-xs"></i>
+                        </button>
+                        <button type="button" onclick="deleteUnlistedTaskLog(${idNum})" title="Hapus Laporan" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors">
+                            <i class="fa-solid fa-trash-can text-xs"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                    ${qtyBadge}
+                    ${modeBadge}
+                    ${timeBadge}
+                </div>
+                ${notesHtml}
+            </div>
+        `;
+    }).join('');
+}
+
+window.setUnlistedWorkMode = function(mode) {
+    const selected = mode === 'bersama' ? 'bersama' : 'individu';
+    const hiddenInput = UI.el('unlisted-work-mode');
+    if (hiddenInput) hiddenInput.value = selected;
+
+    const btnIndividu = UI.el('btn-mode-individu');
+    const btnBersama = UI.el('btn-mode-bersama');
+    const notesLabel = UI.el('unlisted-notes-label');
+    const notesInput = UI.el('unlisted-notes');
+
+    const baseCls = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-bold border transition-all active:scale-[0.98]';
+    const inactiveCls = `${baseCls} bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100`;
+
+    if (btnIndividu) {
+        btnIndividu.className = selected === 'individu'
+            ? `${baseCls} bg-sky-50 text-sky-700 border-sky-400 ring-2 ring-sky-200`
+            : inactiveCls;
+        btnIndividu.setAttribute('aria-pressed', selected === 'individu' ? 'true' : 'false');
+    }
+    if (btnBersama) {
+        btnBersama.className = selected === 'bersama'
+            ? `${baseCls} bg-amber-50 text-amber-800 border-amber-400 ring-2 ring-amber-200`
+            : inactiveCls;
+        btnBersama.setAttribute('aria-pressed', selected === 'bersama' ? 'true' : 'false');
+    }
+    if (notesLabel) {
+        notesLabel.innerText = selected === 'bersama'
+            ? 'Dengan siapa / catatan tambahan (opsional)'
+            : 'Catatan tambahan (opsional)';
+    }
+    if (notesInput) {
+        notesInput.placeholder = selected === 'bersama'
+            ? 'Mis. Bersama Nanda, bantu potong & packing'
+            : 'Mis. Detail singkat atau nama pelanggan';
+    }
+};
+
+window.openUnlistedTaskModal = function(editId = null) {
+    if (!currentUser) {
+        showToast('Perlu Login', 'Silakan login terlebih dahulu.', 'error');
+        return;
+    }
+
+    const modal = UI.el('unlisted-task-modal');
+    if (!modal) return;
+
+    const formTitle = UI.el('unlisted-modal-title');
+    const editIdEl = UI.el('unlisted-edit-id');
+    const titleEl = UI.el('unlisted-title');
+    const qtyEl = UI.el('unlisted-quantity');
+    const notesEl = UI.el('unlisted-notes');
+    const errEl = UI.el('unlisted-form-error');
+    const saveBtn = UI.el('btn-save-unlisted-task');
+
+    if (errEl) {
+        errEl.classList.add('hidden');
+        errEl.innerText = '';
+    }
+    if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Simpan Laporan';
+    }
+
+    const target = editId !== null && editId !== undefined
+        ? currentUnlistedTaskLogs.find(item => Number(item.id) === Number(editId))
+        : null;
+
+    if (target) {
+        if (formTitle) formTitle.innerText = 'Edit Laporan Pekerjaan';
+        if (editIdEl) editIdEl.value = String(target.id);
+        if (titleEl) titleEl.value = target.title || '';
+        if (qtyEl) qtyEl.value = target.quantity || '';
+        if (notesEl) notesEl.value = target.notes || '';
+        setUnlistedWorkMode(String(target.work_mode || 'individu').toLowerCase() === 'bersama' ? 'bersama' : 'individu');
+    } else {
+        if (formTitle) formTitle.innerText = 'Lapor Pekerjaan Hari Ini';
+        if (editIdEl) editIdEl.value = '';
+        if (titleEl) titleEl.value = '';
+        if (qtyEl) qtyEl.value = '';
+        if (notesEl) notesEl.value = '';
+        setUnlistedWorkMode('individu');
+    }
+
+    modal.classList.remove('hidden');
+    setTimeout(() => { if (titleEl) titleEl.focus(); }, 60);
+};
+
+window.closeUnlistedTaskModal = function() {
+    const modal = UI.el('unlisted-task-modal');
+    if (modal) modal.classList.add('hidden');
+};
+
+window.saveUnlistedTaskLog = async function(event) {
+    if (event) event.preventDefault();
+    if (!currentUser || !supabaseClient || isSavingUnlistedTask) return;
+
+    const editIdVal = (UI.el('unlisted-edit-id')?.value || '').trim();
+    const titleVal = (UI.el('unlisted-title')?.value || '').trim();
+    const qtyVal = (UI.el('unlisted-quantity')?.value || '').trim();
+    const modeVal = UI.el('unlisted-work-mode')?.value === 'bersama' ? 'bersama' : 'individu';
+    const notesVal = (UI.el('unlisted-notes')?.value || '').trim();
+    const errEl = UI.el('unlisted-form-error');
+    const saveBtn = UI.el('btn-save-unlisted-task');
+
+    const showFormError = (msg) => {
+        if (!errEl) return;
+        errEl.innerText = msg;
+        errEl.classList.remove('hidden');
+    };
+
+    if (!titleVal) {
+        showFormError('Nama pekerjaan wajib diisi.');
+        UI.el('unlisted-title')?.focus();
+        return;
+    }
+    if (!qtyVal) {
+        showFormError('Jumlah pekerjaan wajib diisi (mis. 20 chat, 3 desain, 150 lembar).');
+        UI.el('unlisted-quantity')?.focus();
+        return;
+    }
+
+    if (errEl) {
+        errEl.classList.add('hidden');
+        errEl.innerText = '';
+    }
+
+    isSavingUnlistedTask = true;
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
+    }
+
+    try {
+        if (editIdVal) {
+            const numericId = Number(editIdVal);
+            if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+                throw new Error('ID laporan tidak valid.');
+            }
+            const { error } = await supabaseClient
+                .from('unlisted_task_logs')
+                .update({
+                    title: titleVal,
+                    quantity: qtyVal,
+                    work_mode: modeVal,
+                    notes: notesVal || null
+                })
+                .eq('id', numericId)
+                .eq('pic_id', currentUser.id);
+            if (error) throw error;
+            showToast('Tersimpan', 'Laporan pekerjaan berhasil diperbarui.', 'success');
+        } else {
+            const { error } = await supabaseClient
+                .from('unlisted_task_logs')
+                .insert({
+                    pic_id: currentUser.id,
+                    work_date: getTodayWitaDateStr(),
+                    title: titleVal,
+                    quantity: qtyVal,
+                    work_mode: modeVal,
+                    notes: notesVal || null,
+                    source: 'absensi'
+                });
+            if (error) throw error;
+            showToast('Laporan Terkirim', 'Pekerjaan hari ini berhasil dicatat.', 'success');
+        }
+
+        closeUnlistedTaskModal();
+        await loadUnlistedTaskLogs(true);
+    } catch (err) {
+        const info = detectUnlistedSchemaError(err);
+        if (info.isMissingTable || info.isMissingColumn) {
+            showFormError('Kolom quantity / work_mode belum tersedia di Supabase. Jalankan migrasi SQL terlebih dahulu.');
+        } else {
+            showFormError(`Gagal menyimpan: ${info.message}`);
+        }
+    } finally {
+        isSavingUnlistedTask = false;
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Simpan Laporan';
+        }
+    }
+};
+
+window.deleteUnlistedTaskLog = async function(logId) {
+    if (!currentUser || !supabaseClient) return;
+    const numericId = Number(logId);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) return;
+
+    const target = currentUnlistedTaskLogs.find(item => Number(item.id) === numericId);
+    const label = target ? `"${target.title}"` : 'laporan ini';
+    if (!window.confirm(`Hapus ${label} dari laporan hari ini?`)) return;
+
+    try {
+        const { error } = await supabaseClient
+            .from('unlisted_task_logs')
+            .delete()
+            .eq('id', numericId)
+            .eq('pic_id', currentUser.id);
+        if (error) throw error;
+        showToast('Dihapus', 'Laporan pekerjaan telah dihapus.', 'success');
+        await loadUnlistedTaskLogs(true);
+    } catch (err) {
+        showToast('Gagal Menghapus', String((err && err.message) || 'Terjadi kesalahan.'), 'error');
+    }
+};
+
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+        const modal = UI.el('unlisted-task-modal');
+        if (modal && !modal.classList.contains('hidden')) closeUnlistedTaskModal();
+    }
+});

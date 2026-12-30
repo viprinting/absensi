@@ -1,6 +1,6 @@
 // UBAH NAMA CACHE INI SETIAP KALI ANDA MELAKUKAN PEMBARUAN PADA HTML/CSS/JS
 // Contoh: v1, v2, v3, dst.
-const CACHE_NAME = 'absensi-cache-v11'; 
+const CACHE_NAME = 'absensi-cache-v12'; 
 
 const urlsToCache = [
   './',
@@ -10,7 +10,7 @@ const urlsToCache = [
   './icon-512x512.png',
   './css/styles.css?v=20261229-late5',
   './js/config-ui.js?v=20261229-late5',
-  './js/tasks.js?v=20261229-late5',
+  './js/tasks.js?v=20261230-unlisted1',
   './js/camera-location.js?v=20261229-late5',
   './js/anti-tap.js?v=20261229-antitap2',
   './js/utils-api.js?v=20261229-late5',
